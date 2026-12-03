@@ -29,7 +29,8 @@ export async function authenticate(
   const protocol = bearerProtocol(header);
   if (!protocol) throw new Error("missing bearer protocol");
   const { payload } = await jwtVerify(protocol.slice(PREFIX.length), jwks(env.JWKS_URL), {
-    algorithms: ["ES256"],
+    // 인증 서버가 서명에 쓸 수 있는 비대칭 알고리즘 두 가지.
+    algorithms: ["RS256", "ES256"],
     issuer: env.JWT_ISSUER,
     audience: env.JWT_AUDIENCE,
     requiredClaims: ["sub", "exp"],
