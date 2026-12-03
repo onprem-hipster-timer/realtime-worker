@@ -10,8 +10,9 @@
 
 ### 1. WebSocket 연결 — `GET /realtime/ws`
 
-- 인증: `Sec-WebSocket-Protocol: authorization.bearer.<Kratos JWT>`. 다른 서브프로토콜과 함께 보내도 됩니다.
-- 검증: `JWKS_URL`의 키로 `ES256`, `iss = JWT_ISSUER`, `aud = JWT_AUDIENCE`, `sub`·`exp` 필수. JWT는 연결할 때만 검증합니다.
+- 인증: `Sec-WebSocket-Protocol: authorization.bearer.<액세스 토큰>`. 다른 서브프로토콜과 함께 보내도 됩니다.
+- 액세스 토큰은 [인증 서버](https://onprem-hipster-timer.github.io/auth/integrate/server/)가 발급한 JWT입니다.
+- 검증: `JWKS_URL`의 키로 `RS256` 또는 `ES256`, `iss = JWT_ISSUER`, `aud = JWT_AUDIENCE`, `sub`·`exp` 필수. JWT는 연결할 때만 검증합니다.
 - 성공: `101`, `Sec-WebSocket-Protocol`에 요청한 `authorization.bearer.<jwt>` 항목을 한 번 그대로 돌려줍니다. 첫 메시지는 `connected`입니다.
   ```json
   {"id": "<uuid>", "type": "connected", "from_user": null, "timestamp": "<ISO 8601>", "payload": {}}
@@ -32,9 +33,9 @@
 
 | 이름 | 종류 | 설명 |
 | --- | --- | --- |
-| `JWKS_URL` | var | backend의 `GET /auth/.well-known/jwks.json` |
-| `JWT_ISSUER` | var | Kratos JWT의 `iss` |
-| `JWT_AUDIENCE` | var | Kratos JWT의 `aud` |
+| `JWKS_URL` | var | 인증 서버의 `<issuer>.well-known/jwks.json` |
+| `JWT_ISSUER` | var | 인증 서버의 issuer(공개 주소 뒤에 `/`를 붙인 값) |
+| `JWT_AUDIENCE` | var | 액세스 토큰의 `aud` |
 | `PUSH_SECRET` | secret | backend `REALTIME_PUSH_SECRET`과 같은 값 |
 | route | 배포 명령 | `<api_host>/realtime/*`. 같은 호스트의 custom domain보다 route가 우선하므로 이 경로만 이 Worker로 온다 |
 
@@ -46,8 +47,8 @@
 npm ci
 npx wrangler types          # worker-configuration.d.ts 생성 (커밋하지 않음)
 echo 'PUSH_SECRET=dev-secret' > .dev.vars
-npx wrangler dev --var JWKS_URL:http://localhost:8000/auth/.well-known/jwks.json \
-  --var JWT_ISSUER:<iss> --var JWT_AUDIENCE:<aud>
+npx wrangler dev --var JWKS_URL:https://auth.example.com/.well-known/jwks.json \
+  --var JWT_ISSUER:https://auth.example.com/ --var JWT_AUDIENCE:<aud>
 ```
 
 검사: `npm run check` (typecheck → vitest).
@@ -58,7 +59,8 @@ npx wrangler dev --var JWKS_URL:http://localhost:8000/auth/.well-known/jwks.json
 
 | 저장소 변수 | 값 |
 | --- | --- |
-| `API_HOST` | api 호스트(예: `api.example.com`). route `API_HOST/realtime/*`와 `JWKS_URL`·`JWT_ISSUER`·`JWT_AUDIENCE`가 여기서 나온다 |
+| `API_HOST` | api 호스트(예: `api.example.com`). route `API_HOST/realtime/*`와 `JWT_AUDIENCE`가 여기서 나온다 |
+| `AUTH_HOST` | 인증 서버 호스트(예: `auth.example.com`). `JWKS_URL`·`JWT_ISSUER`가 여기서 나온다 |
 | `CLOUDFLARE_ACCOUNT_ID` | Worker를 올릴 Cloudflare 계정 |
 | `GCP_PROJECT_ID`, `GCP_DEPLOY_WIF_PROVIDER`, `GCP_DEPLOYER_SA` | Secret Manager에서 비밀 값을 받기 위한 Workload Identity Federation(infra README "CI 배포") |
 
@@ -69,7 +71,7 @@ npx wrangler dev --var JWKS_URL:http://localhost:8000/auth/.well-known/jwks.json
 
 GCP를 쓰지 않는 배포는 워크플로의 "Read deploy secrets" 단계만 자기 시크릿 저장소(또는 GitHub 시크릿)로 바꿉니다. 뒤 단계는 환경 변수 `CLOUDFLARE_API_TOKEN`과 `PUSH_SECRET`만 봅니다.
 
-JWKS 키 회전: jose는 JWKS를 isolate마다 10분 캐시하고, 모르는 `kid`를 만나면 다시 받습니다. 다만 마지막으로 받은 지 30초 안이면 다시 받지 않고 `1008`로 닫습니다(클라이언트는 1008에서 재연결을 멈춥니다). 그래서 새 키는 서명에 쓰기 **전에** JWKS에 게시해 두고(backend 응답의 `Cache-Control: max-age=3600`을 고려해 1시간 이상), 옛 키는 그 키로 서명한 토큰이 만료될 때까지 남겨 둡니다.
+JWKS 키 회전: jose는 JWKS를 isolate마다 10분 캐시하고, 모르는 `kid`를 만나면 다시 받습니다. 다만 마지막으로 받은 지 30초 안이면 다시 받지 않고 `1008`로 닫습니다(클라이언트는 1008에서 재연결을 멈춥니다). 그래서 새 키는 서명에 쓰기 **전에** JWKS에 게시해 두고, 옛 키는 그 키로 서명한 토큰이 만료될 때까지 남겨 둡니다.
 
 ## 의존성
 

@@ -8,10 +8,16 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 
 let fetchSpy: MockInstance<typeof fetch>;
 let key: SigningKey;
+let rsaKey: SigningKey;
+let ps256Key: SigningKey;
+let es384Key: SigningKey;
 
 beforeAll(async () => {
   fetchSpy = serveJwks();
   key = await addSigningKey("k1");
+  rsaKey = await addSigningKey("rs1", "RS256");
+  ps256Key = await addSigningKey("ps1", "PS256");
+  es384Key = await addSigningKey("es384", "ES384");
 });
 
 afterEach(() => {
@@ -110,6 +116,28 @@ describe("GET /realtime/ws", () => {
 
     ws.send("ping");
     expect(await next()).toBe("pong");
+  });
+});
+
+describe("서명 알고리즘", () => {
+  it.each([
+    ["RS256", () => rsaKey],
+    ["ES256", () => key],
+  ])("%s 서명이면 연결된다", async (_, signer) => {
+    const { res, next } = await connect(await bearer({ sub: crypto.randomUUID() }, signer()));
+
+    expect(res.status).toBe(101);
+    expect(JSON.parse(await next()).type).toBe("connected");
+  });
+
+  it.each([
+    ["PS256", () => ps256Key],
+    ["ES384", () => es384Key],
+  ])("JWKS에 키가 있어도 %s 서명이면 1008로 닫는다", async (_, signer) => {
+    const { res, closed } = await connect(await bearer({ sub: crypto.randomUUID() }, signer()));
+
+    expect(res.status).toBe(101);
+    expect((await closed).code).toBe(1008);
   });
 });
 

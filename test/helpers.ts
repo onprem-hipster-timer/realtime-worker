@@ -4,15 +4,15 @@ import { vi } from "vitest";
 
 export const PUSH_SECRET = "test-push-secret"; // vitest.config.ts와 같은 값
 
-export type SigningKey = { kid: string; privateKey: CryptoKey };
+export type SigningKey = { kid: string; alg: string; privateKey: CryptoKey };
 
 // 테스트가 JWKS_URL로 서빙하는 키 목록. 앞에 넣을수록 새 키(회전).
 export const jwks: { keys: JWK[] } = { keys: [] };
 
-export async function addSigningKey(kid: string): Promise<SigningKey> {
-  const { publicKey, privateKey } = await generateKeyPair("ES256");
-  jwks.keys.unshift({ ...(await exportJWK(publicKey)), kid, alg: "ES256", use: "sig" });
-  return { kid, privateKey };
+export async function addSigningKey(kid: string, alg = "ES256"): Promise<SigningKey> {
+  const { publicKey, privateKey } = await generateKeyPair(alg);
+  jwks.keys.unshift({ ...(await exportJWK(publicKey)), kid, alg, use: "sig" });
+  return { kid, alg, privateKey };
 }
 
 // Worker·DO는 테스트와 같은 isolate에서 돌므로 전역 fetch를 바꾸면 jose의 JWKS 요청도 여기로 온다.
@@ -29,7 +29,7 @@ export function signToken(
   claims: { sub?: string; iss?: string; aud?: string; exp?: number | string } = {},
 ) {
   const jwt = new SignJWT({})
-    .setProtectedHeader({ alg: "ES256", kid: key.kid })
+    .setProtectedHeader({ alg: key.alg, kid: key.kid })
     .setIssuedAt()
     .setIssuer(claims.iss ?? env.JWT_ISSUER)
     .setAudience(claims.aud ?? env.JWT_AUDIENCE)
