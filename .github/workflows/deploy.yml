@@ -35,6 +35,7 @@ jobs:
     env:
       API_HOST: ${{ vars.API_HOST }}
       AUTH_HOST: ${{ vars.AUTH_HOST }}
+      JWT_ALGORITHMS: ${{ vars.JWT_ALGORITHMS }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v7
@@ -64,12 +65,16 @@ jobs:
       - name: Deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ steps.secrets.outputs.cloudflare_api_token }}
+        # 저장소 변수 JWT_ALGORITHMS가 없으면 넘기지 않는다. Worker는 기본값(RS256, ES256)을 쓴다.
         run: |
+          algorithms=()
+          if [ -n "$JWT_ALGORITHMS" ]; then algorithms=(--var "JWT_ALGORITHMS:$JWT_ALGORITHMS"); fi
           npx wrangler deploy \
             --routes "$API_HOST/realtime/*" \
             --var "JWKS_URL:https://$AUTH_HOST/.well-known/jwks.json" \
             --var "JWT_ISSUER:https://$AUTH_HOST/" \
-            --var "JWT_AUDIENCE:https://$API_HOST"
+            --var "JWT_AUDIENCE:https://$API_HOST" \
+            "${algorithms[@]}"
 
       # 시크릿은 스크립트가 있어야 넣을 수 있다. 첫 배포는 이 단계가 끝날 때까지 push가 401이다.
       - name: Set PUSH_SECRET

@@ -14,6 +14,23 @@ function jwks(url: string) {
   return getter;
 }
 
+const SUPPORTED_ALGORITHMS = ["RS256", "ES256", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"];
+const DEFAULT_ALGORITHMS = ["RS256", "ES256"];
+
+// JWT_ALGORITHMS(쉼표 구분)가 없으면 기본값. 모르는 이름이 있거나 비어 있으면 모든 토큰을 거절한다.
+function acceptedAlgorithms(value: string | undefined): string[] {
+  if (value === undefined) return DEFAULT_ALGORITHMS;
+  const names = value
+    .split(",")
+    .map((a) => a.trim())
+    .filter((a) => a !== "");
+  if (names.length === 0 || names.some((a) => !SUPPORTED_ALGORITHMS.includes(a))) {
+    console.error("jwt_algorithms_invalid", JSON.stringify(value));
+    throw new Error("invalid JWT_ALGORITHMS");
+  }
+  return names;
+}
+
 // Sec-WebSocket-Protocol 목록에서 `authorization.bearer.<jwt>` 항목을 그대로 돌려준다.
 export function bearerProtocol(header: string | null | undefined): string | undefined {
   return header
@@ -28,9 +45,9 @@ export async function authenticate(
 ): Promise<{ sub: string; protocol: string }> {
   const protocol = bearerProtocol(header);
   if (!protocol) throw new Error("missing bearer protocol");
+  const algorithms = acceptedAlgorithms(env.JWT_ALGORITHMS);
   const { payload } = await jwtVerify(protocol.slice(PREFIX.length), jwks(env.JWKS_URL), {
-    // 인증 서버가 서명에 쓸 수 있는 비대칭 알고리즘 두 가지.
-    algorithms: ["RS256", "ES256"],
+    algorithms,
     issuer: env.JWT_ISSUER,
     audience: env.JWT_AUDIENCE,
     requiredClaims: ["sub", "exp"],

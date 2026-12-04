@@ -4,6 +4,7 @@ interface DeployEnv {
   JWKS_URL: string;
   JWT_ISSUER: string;
   JWT_AUDIENCE: string;
+  JWT_ALGORITHMS?: string;
   PUSH_SECRET: string;
 }
 
