@@ -1,6 +1,8 @@
+import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { SignJWT, exportJWK, generateKeyPair, type CryptoKey, type JWK } from "jose";
 import { vi } from "vitest";
+import worker from "../src/index";
 
 export const PUSH_SECRET = "test-push-secret"; // vitest.config.ts와 같은 값
 
@@ -45,10 +47,18 @@ export type Client = {
   closed: Promise<CloseEvent>;
 };
 
-export async function connect(protocol?: string, path = "/realtime/ws"): Promise<Client> {
+// vars를 주면 그 값을 덮어쓴 env로 Worker를 직접 부른다(JWT_ALGORITHMS 등).
+export async function connect(
+  protocol?: string,
+  path = "/realtime/ws",
+  vars?: Partial<Env>,
+): Promise<Client> {
   const headers: Record<string, string> = { Upgrade: "websocket" };
   if (protocol) headers["Sec-WebSocket-Protocol"] = protocol;
-  const res = await exports.default.fetch(`https://api.test${path}`, { headers });
+  const url = `https://api.test${path}`;
+  const res = vars
+    ? await worker.fetch(new Request(url, { headers }), { ...env, ...vars }, createExecutionContext())
+    : await exports.default.fetch(url, { headers });
   const ws = res.webSocket;
   if (!ws) throw new Error(`no websocket (status ${res.status})`);
 
