@@ -3,6 +3,8 @@
   "name": "hipster-realtime",
   "main": "src/index.ts",
   "compatibility_date": "2026-10-01",
+  // WebCrypto의 ML-DSA와 JWK `AKP`. 기본값이 되는 날짜가 없어 직접 켠다.
+  "compatibility_flags": ["webcrypto_modern_algorithms"],
   "workers_dev": false,
   "durable_objects": {
     "bindings": [{ "name": "USER_HUB", "class_name": "UserHub" }]

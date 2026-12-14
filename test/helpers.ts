@@ -1,18 +1,20 @@
+import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { SignJWT, exportJWK, generateKeyPair, type CryptoKey, type JWK } from "jose";
 import { vi } from "vitest";
+import worker from "../src/index";
 
 export const PUSH_SECRET = "test-push-secret"; // vitest.config.ts와 같은 값
 
-export type SigningKey = { kid: string; privateKey: CryptoKey };
+export type SigningKey = { kid: string; alg: string; privateKey: CryptoKey };
 
 // 테스트가 JWKS_URL로 서빙하는 키 목록. 앞에 넣을수록 새 키(회전).
 export const jwks: { keys: JWK[] } = { keys: [] };
 
-export async function addSigningKey(kid: string): Promise<SigningKey> {
-  const { publicKey, privateKey } = await generateKeyPair("ES256");
-  jwks.keys.unshift({ ...(await exportJWK(publicKey)), kid, alg: "ES256", use: "sig" });
-  return { kid, privateKey };
+export async function addSigningKey(kid: string, alg = "ES256"): Promise<SigningKey> {
+  const { publicKey, privateKey } = await generateKeyPair(alg);
+  jwks.keys.unshift({ ...(await exportJWK(publicKey)), kid, alg, use: "sig" });
+  return { kid, alg, privateKey };
 }
 
 // Worker·DO는 테스트와 같은 isolate에서 돌므로 전역 fetch를 바꾸면 jose의 JWKS 요청도 여기로 온다.
@@ -29,7 +31,7 @@ export function signToken(
   claims: { sub?: string; iss?: string; aud?: string; exp?: number | string } = {},
 ) {
   const jwt = new SignJWT({})
-    .setProtectedHeader({ alg: "ES256", kid: key.kid })
+    .setProtectedHeader({ alg: key.alg, kid: key.kid })
     .setIssuedAt()
     .setIssuer(claims.iss ?? env.JWT_ISSUER)
     .setAudience(claims.aud ?? env.JWT_AUDIENCE)
@@ -45,10 +47,18 @@ export type Client = {
   closed: Promise<CloseEvent>;
 };
 
-export async function connect(protocol?: string, path = "/realtime/ws"): Promise<Client> {
+// vars를 주면 그 값을 덮어쓴 env로 Worker를 직접 부른다(JWT_ALGORITHMS 등).
+export async function connect(
+  protocol?: string,
+  path = "/realtime/ws",
+  vars?: Partial<Env>,
+): Promise<Client> {
   const headers: Record<string, string> = { Upgrade: "websocket" };
   if (protocol) headers["Sec-WebSocket-Protocol"] = protocol;
-  const res = await exports.default.fetch(`https://api.test${path}`, { headers });
+  const url = `https://api.test${path}`;
+  const res = vars
+    ? await worker.fetch(new Request(url, { headers }), { ...env, ...vars }, createExecutionContext())
+    : await exports.default.fetch(url, { headers });
   const ws = res.webSocket;
   if (!ws) throw new Error(`no websocket (status ${res.status})`);
 
