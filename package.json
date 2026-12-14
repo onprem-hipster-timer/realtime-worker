@@ -12,15 +12,15 @@
     "check": "npm run typecheck && npm run test"
   },
   "dependencies": {
-    "hono": "4.13.16",
-    "jose": "6.2.15",
+    "hono": "4.13.21",
+    "jose": "6.2.18",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "1.6.0",
+    "@cloudflare/vitest-plugin": "1.9.1",
     "typescript": "7.0.2",
-    "vitest": "5.0.5",
-    "wrangler": "4.158.0"
+    "vitest": "5.1.1",
+    "wrangler": "4.167.0"
   },
   "allowScripts": {
     "esbuild@0.28.2": true,
