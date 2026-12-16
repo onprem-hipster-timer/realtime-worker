@@ -92,3 +92,4 @@ JWKS 키 회전: jose는 JWKS를 isolate마다 10분 캐시하고, 모르는 `ki
 
 - 런타임 의존성은 `jose`(JWT 검증), `hono`(라우터, `hono/bearer-auth`), `zod`(push 본문) 세 개다. 버전은 exact pin이고 설치는 `npm ci`만 쓴다.
 - zod는 `import * as z from "zod"`로 가져온다. `import { z } from "zod"`는 로케일 전체가 번들에 들어간다.
+- `npm ci`는 `node-domexception@1.0.0`의 폐기 경고를 한 줄 낸다. wrangler가 쓰는 Cloudflare SDK(`cloudflare` 5.x → `formdata-node` 4.x)가 가져오는 패키지라 이 저장소에서는 없앨 수 없고, wrangler가 이 SDK를 올리면 사라진다.
