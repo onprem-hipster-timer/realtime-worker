@@ -16,3 +16,21 @@ updates:
       npm-all:
         patterns:
           - "*"
+
+  # 워크플로의 외부 액션. 커밋 SHA로 고정해 두고, 업데이트 PR이 SHA와 버전 주석을 함께 올린다
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Seoul"
+    commit-message:
+      prefix: "ci"
+    # 갓 나온 버전은 숙성 기간을 둔다(보안 업데이트는 제외).
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns:
+          - "*"
