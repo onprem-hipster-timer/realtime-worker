@@ -10,6 +10,8 @@ name: Deploy
 #   API_HOST, AUTH_HOST가 없으면 배포를 건너뛴다. 값은 infra README "CI 배포".
 # - 다른 시크릿 저장소를 쓰는 배포는 "Read deploy secrets" 단계만 바꾼다. 뒤 단계는 환경 변수
 #   CLOUDFLARE_API_TOKEN과 PUSH_SECRET만 본다.
+# - 타입 생성과 테스트는 check 잡이 GCP 토큰 없이 돌린다. 통과하면 deploy 잡만 토큰(id-token)을 받는다.
+# - npm ci는 패키지의 설치 스크립트를 돌리지 않는다(--ignore-scripts). 타입 생성, 테스트, 배포 모두 필요 없다.
 
 on:
   push:
@@ -24,8 +26,22 @@ permissions:
   contents: read
 
 jobs:
-  deploy:
+  check:
     if: vars.GCP_DEPLOYER_SA != '' && vars.AUTH_HOST != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx wrangler types
+      - run: npm run check
+
+  deploy:
+    needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
@@ -38,24 +54,22 @@ jobs:
       JWT_ALGORITHMS: ${{ vars.JWT_ALGORITHMS }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
-      - run: npx wrangler types
-      - run: npm run check
+      - run: npm ci --ignore-scripts
 
       - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v3
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ vars.GCP_DEPLOY_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOYER_SA }}
 
       - name: Read deploy secrets
         id: secrets
-        uses: google-github-actions/get-secretmanager-secrets@v3
+        uses: google-github-actions/get-secretmanager-secrets@bc9c54b29fdffb8a47776820a7d26e77b379d262 # v3.0.0
         with:
           secrets: |
             cloudflare_api_token:${{ vars.GCP_PROJECT_ID }}/realtime-deploy-token
