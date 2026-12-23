@@ -12,7 +12,7 @@
     "check": "npm run typecheck && npm run test"
   },
   "dependencies": {
-    "hono": "4.13.21",
+    "hono": "4.13.26",
     "jose": "6.2.18",
     "zod": "4.6.7"
   },
