@@ -1,7 +1,7 @@
 import { createExecutionContext, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { SignJWT, generateKeyPair } from "jose";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { addSigningKey, serveWake, signToken, type SigningKey } from "./helpers";
 
@@ -11,10 +11,17 @@ const DUE = "2099-01-02T03:04:05Z";
 
 let served: ReturnType<typeof serveWake>;
 let key: SigningKey;
+let es384Key: SigningKey;
+let mldsaKey: SigningKey;
+
+beforeAll(async () => {
+  key = await addSigningKey("k1");
+  es384Key = await addSigningKey("es384", "ES384");
+  mldsaKey = await addSigningKey("pq1", "ML-DSA-65");
+});
 
 beforeEach(async () => {
   served = serveWake();
-  key ??= await addSigningKey("k1");
   await runInDurableObject(env.WAKER.getByName("waker"), (_, state) => state.storage.deleteAlarm());
 });
 
@@ -72,8 +79,7 @@ describe("POST /realtime/wake", () => {
       const { privateKey } = await generateKeyPair("ES256");
       return `Bearer ${await token({}, { ...key, privateKey })}`;
     }],
-    ["JWKS에 있지만 받지 않는 알고리즘", async () =>
-      `Bearer ${await token({}, await addSigningKey("es384", "ES384"))}`],
+    ["JWKS에 있지만 받지 않는 알고리즘", async () => `Bearer ${await token({}, es384Key)}`],
     ["exp 없음", async () => {
       const jwt = await new SignJWT({})
         .setProtectedHeader({ alg: key.alg, kid: key.kid })
@@ -92,6 +98,16 @@ describe("POST /realtime/wake", () => {
     const authorization = `Bearer ${await token()}`;
     const res = await wake(authorization, undefined, { JWT_ALGORITHMS: "RS256" });
     expect(res.status).toBe(401);
+  });
+
+  it.each([
+    ["목록에 ML-DSA-65가 있으면 204", "RS256,ML-DSA-65", 204],
+    ["목록에 다른 ML-DSA만 있으면 401", "RS256,ML-DSA-44", 401],
+    ["값이 없으면 401", undefined, 401],
+  ])("ML-DSA-65로 서명한 토큰은 JWT_ALGORITHMS의 %s", async (_, algorithms, status) => {
+    const authorization = `Bearer ${await token({}, mldsaKey)}`;
+    const res = await wake(authorization, undefined, { JWT_ALGORITHMS: algorithms });
+    expect(res.status).toBe(status);
   });
 
   it.each([
