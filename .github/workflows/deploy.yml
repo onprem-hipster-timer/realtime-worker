@@ -9,7 +9,7 @@ name: Deploy
 # - 저장소 변수 GCP_PROJECT_ID, GCP_DEPLOY_WIF_PROVIDER, GCP_DEPLOYER_SA, CLOUDFLARE_ACCOUNT_ID,
 #   API_HOST, AUTH_HOST가 없으면 배포를 건너뛴다. 값은 infra README "CI 배포".
 # - 다른 시크릿 저장소를 쓰는 배포는 시크릿을 읽는 단계("Read …")만 바꾼다. 뒤 단계는 환경 변수
-#   CLOUDFLARE_API_TOKEN과 PUSH_SECRET(알림 깨우기를 쓰면 DISPATCH_CLIENT_SECRET도)만 본다.
+#   CLOUDFLARE_API_TOKEN과 DISPATCH_CLIENT_SECRET(알림 깨우기를 쓸 때)만 본다.
 # - 타입 생성과 테스트는 check 잡이 GCP 토큰 없이 돌린다. 통과하면 deploy 잡만 토큰(id-token)을 받는다.
 # - npm ci는 패키지의 설치 스크립트를 돌리지 않는다(--ignore-scripts). 타입 생성, 테스트, 배포 모두 필요 없다.
 
@@ -78,7 +78,6 @@ jobs:
         with:
           secrets: |
             cloudflare_api_token:${{ vars.GCP_PROJECT_ID }}/realtime-deploy-token
-            push_secret:${{ vars.GCP_PROJECT_ID }}/realtime-push-secret
 
       # 없는 시크릿을 읽으면 단계가 실패하므로 알림 깨우기를 쓸 때만 받는다.
       - name: Read dispatch client secret
@@ -94,7 +93,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ steps.secrets.outputs.cloudflare_api_token }}
         # 선택 변수는 저장소 변수가 있을 때만 넘긴다. JWT_ALGORITHMS가 없으면 Worker는 기본값(RS256, ES256)을
-        # 쓰고, 나머지(알림 깨우기)가 없으면 깨우기를 쓰지 않는다.
+        # 쓰고, BACKEND_JWT_*가 없으면 push와 wake가, DISPATCH_*가 없으면 wake가 404다.
         run: |
           optional=()
           for name in JWT_ALGORITHMS BACKEND_JWT_AUDIENCE BACKEND_JWT_SUBJECTS \
@@ -108,13 +107,7 @@ jobs:
             --var "JWT_AUDIENCE:https://$API_HOST" \
             "${optional[@]}"
 
-      # 시크릿은 스크립트가 있어야 넣을 수 있다. 첫 배포는 이 단계가 끝날 때까지 push가 401이다.
-      - name: Set PUSH_SECRET
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ steps.secrets.outputs.cloudflare_api_token }}
-          PUSH_SECRET: ${{ steps.secrets.outputs.push_secret }}
-        run: printf '%s' "$PUSH_SECRET" | npx wrangler secret put PUSH_SECRET
-
+      # 시크릿은 스크립트가 있어야 넣을 수 있다. 첫 배포는 이 단계가 끝날 때까지 wake가 404다.
       - name: Set DISPATCH_CLIENT_SECRET
         if: vars.DISPATCH_CLIENT_ID != ''
         env:
