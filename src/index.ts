@@ -1,5 +1,4 @@
 import { Hono, type MiddlewareHandler } from "hono";
-import { bearerAuth } from "hono/bearer-auth";
 import * as z from "zod";
 import { authenticate, backendAllowed, backendConfigured, bearerProtocol } from "./auth";
 import { UtcTime, wakeConfigured } from "./waker";
@@ -67,7 +66,7 @@ app.get("/realtime/ws", async (c) => {
 
 app.post(
   "/realtime/push",
-  (c, next) => bearerAuth<AppEnv>({ token: c.env.PUSH_SECRET })(c, next),
+  backendAuth,
   async (c) => {
     let body: unknown;
     try {

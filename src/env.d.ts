@@ -5,7 +5,6 @@ interface DeployEnv extends Partial<WakeEnv> {
   JWT_ISSUER: string;
   JWT_AUDIENCE: string;
   JWT_ALGORITHMS?: string;
-  PUSH_SECRET: string;
 }
 
 // backend가 부르는 요청의 토큰 검증 설정.

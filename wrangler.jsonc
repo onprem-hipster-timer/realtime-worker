@@ -19,5 +19,5 @@
     "UserHub": { "type": "durable-object", "storage": "sqlite" },
     "Waker": { "type": "durable-object", "storage": "sqlite" }
   }
-  // routes·vars·PUSH_SECRET은 배포 환경이 준다 (README "배포"). 로컬은 .dev.vars와 --var.
+  // routes·vars·시크릿은 배포 환경이 준다 (README "배포"). 로컬은 .dev.vars와 --var.
 }

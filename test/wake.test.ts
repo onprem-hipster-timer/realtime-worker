@@ -1,9 +1,15 @@
-import { createExecutionContext, runInDurableObject } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { SignJWT, generateKeyPair } from "jose";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import worker from "../src/index";
-import { addSigningKey, serveWake, signToken, type SigningKey } from "./helpers";
+import {
+  addSigningKey,
+  backendToken,
+  postFromBackend,
+  serveWake,
+  type signToken,
+  type SigningKey,
+} from "./helpers";
 
 const AUD = "test-from-backend";
 const SUB = "backend";
@@ -30,22 +36,15 @@ function alarm() {
 }
 
 function token(claims: Parameters<typeof signToken>[1] = {}, signer = key) {
-  return signToken(signer, { aud: AUD, sub: SUB, ...claims });
+  return backendToken(signer, claims);
 }
 
-async function wake(
+function wake(
   authorization: string | undefined,
   body: unknown = { due_at: DUE },
-  vars: Partial<Env> = {},
+  vars?: Partial<Env>,
 ) {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (authorization !== undefined) headers.Authorization = authorization;
-  const request = new Request("https://api.test/realtime/wake", {
-    method: "POST",
-    headers,
-    body: typeof body === "string" ? body : JSON.stringify(body),
-  });
-  return worker.fetch(request, { ...env, ...vars }, createExecutionContext());
+  return postFromBackend("/realtime/wake", authorization, body, vars);
 }
 
 describe("POST /realtime/wake", () => {

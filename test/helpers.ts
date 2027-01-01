@@ -4,8 +4,6 @@ import { SignJWT, exportJWK, generateKeyPair, type CryptoKey, type JWK } from "j
 import { expect, vi } from "vitest";
 import worker from "../src/index";
 
-export const PUSH_SECRET = "test-push-secret"; // vitest.config.ts와 같은 값
-
 export type SigningKey = { kid: string; alg: string; privateKey: CryptoKey };
 
 // 테스트가 JWKS_URL로 서빙하는 키 목록. 앞에 넣을수록 새 키(회전).
@@ -123,12 +121,24 @@ export async function connect(
   };
 }
 
-export function push(body: unknown, token: string | null = PUSH_SECRET) {
+// vitest.config.ts의 BACKEND_JWT_AUDIENCE, BACKEND_JWT_SUBJECTS에 맞는 토큰.
+export function backendToken(key: SigningKey, claims: Parameters<typeof signToken>[1] = {}) {
+  return signToken(key, { aud: "test-from-backend", sub: "backend", ...claims });
+}
+
+// backend가 Worker를 부르는 요청. vars를 주면 그 값을 덮어쓴 env로 부른다.
+export function postFromBackend(
+  path: string,
+  authorization: string | undefined,
+  body: unknown,
+  vars: Partial<Env> = {},
+) {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (token !== null) headers.Authorization = `Bearer ${token}`;
-  return exports.default.fetch("https://api.test/realtime/push", {
+  if (authorization !== undefined) headers.Authorization = authorization;
+  const request = new Request(`https://api.test${path}`, {
     method: "POST",
     headers,
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
+  return worker.fetch(request, { ...env, ...vars }, createExecutionContext());
 }
