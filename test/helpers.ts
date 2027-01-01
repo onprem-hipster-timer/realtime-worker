@@ -1,7 +1,7 @@
 import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { SignJWT, exportJWK, generateKeyPair, type CryptoKey, type JWK } from "jose";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 import worker from "../src/index";
 
 export const PUSH_SECRET = "test-push-secret"; // vitest.config.ts와 같은 값
@@ -24,6 +24,38 @@ export function serveJwks() {
     if (url !== env.JWKS_URL) throw new Error(`unexpected fetch: ${url}`);
     return Response.json(jwks);
   });
+}
+
+export const DISPATCHED = { sent: 1, skipped: 0, failed: 0, next_due_at: null as string | null };
+
+// 발급자(JWKS, discovery, 토큰)와 backend dispatch를 함께 흉내 낸다. 응답은 테스트가 바꾼다.
+export function serveWake() {
+  const served = {
+    tokenRequests: [] as URLSearchParams[],
+    dispatches: [] as Request[],
+    token: (): Response =>
+      Response.json({ access_token: `token-${served.tokenRequests.length}`, expires_in: 600 }),
+    dispatch: (): Response | Promise<Response> => Response.json(DISPATCHED),
+  };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    switch (request.url) {
+      case env.JWKS_URL:
+        return Response.json(jwks);
+      case "https://auth.test/.well-known/openid-configuration":
+        return Response.json({ token_endpoint: "https://auth.test/token-from-discovery" });
+      case "https://auth.test/token-from-discovery":
+        expect(request.method).toBe("POST");
+        served.tokenRequests.push(new URLSearchParams(await request.text()));
+        return served.token();
+      case env.DISPATCH_URL:
+        served.dispatches.push(request);
+        return served.dispatch();
+      default:
+        throw new Error(`unexpected fetch: ${request.url}`);
+    }
+  });
+  return served;
 }
 
 export function signToken(

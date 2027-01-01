@@ -4,6 +4,7 @@ import * as z from "zod";
 import { authenticate, bearerProtocol } from "./auth";
 
 export { UserHub } from "./user_hub";
+export { Waker } from "./waker";
 
 const PushBody = z.object({
   users: z.array(z.uuid()).min(1).max(40),
