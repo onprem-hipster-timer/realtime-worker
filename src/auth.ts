@@ -54,3 +54,23 @@ export async function authenticate(
   });
   return { sub: payload.sub!, protocol };
 }
+
+// 서명·발급자·만료가 맞지 않으면 던지고, aud나 sub가 깨우기 설정과 맞지 않으면 false.
+export async function wakeAllowed(
+  authorization: string | undefined,
+  env: Env & WakeEnv,
+): Promise<boolean> {
+  const token = authorization?.match(/^Bearer (.+)$/i)?.[1];
+  if (!token) throw new Error("missing bearer token");
+  const { payload } = await jwtVerify(token, jwks(env.JWKS_URL), {
+    algorithms: acceptedAlgorithms(env.JWT_ALGORITHMS),
+    issuer: env.JWT_ISSUER,
+    requiredClaims: ["exp"],
+  });
+  const subjects = env.WAKE_JWT_SUBJECTS.split(",").map((s) => s.trim());
+  return (
+    [payload.aud].flat().includes(env.WAKE_JWT_AUDIENCE) &&
+    payload.sub !== undefined &&
+    subjects.includes(payload.sub)
+  );
+}

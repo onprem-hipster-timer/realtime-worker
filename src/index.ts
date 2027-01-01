@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
 import * as z from "zod";
-import { authenticate, bearerProtocol } from "./auth";
+import { authenticate, bearerProtocol, wakeAllowed } from "./auth";
+import { UtcTime, wakeConfigured } from "./waker";
 
 export { UserHub } from "./user_hub";
 export { Waker } from "./waker";
@@ -10,6 +11,8 @@ const PushBody = z.object({
   users: z.array(z.uuid()).min(1).max(40),
   message: z.record(z.string(), z.unknown()),
 });
+
+const WakeBody = z.object({ due_at: UtcTime });
 
 type AppEnv = { Bindings: Env };
 
@@ -75,5 +78,28 @@ app.post(
     return c.json({ accepted: users.length }, 202);
   },
 );
+
+app.post("/realtime/wake", async (c) => {
+  const { env } = c;
+  if (!wakeConfigured(env)) return c.notFound();
+  let allowed: boolean;
+  try {
+    allowed = await wakeAllowed(c.req.header("Authorization"), env);
+  } catch {
+    return c.json({ error: "unauthorized" }, 401);
+  }
+  if (!allowed) return c.json({ error: "forbidden" }, 403);
+
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "invalid json" }, 400);
+  }
+  const parsed = WakeBody.safeParse(body);
+  if (!parsed.success) return c.json({ error: "invalid body" }, 400);
+  await env.WAKER.getByName("waker").wake(parsed.data.due_at);
+  return c.body(null, 204);
+});
 
 export default app;
