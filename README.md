@@ -48,7 +48,8 @@
 - 본문 없이 `Authorization: Bearer <JWT>`로 부릅니다. 토큰은 `<JWT_ISSUER>.well-known/openid-configuration`의 `token_endpoint`에서 client credentials(`client_secret_post`, `audience`는 `DISPATCH_AUDIENCE`)로 받고, 만료 30초 전까지 메모리에 두고 다시 씁니다. dispatch가 `401`로 답하면 버리고 다음 시도에서 새로 받습니다.
 - backend의 응답: 2xx와 `{"sent": 1, "skipped": 0, "failed": 0, "next_due_at": "<UTC ISO 8601 또는 null>"}`. `next_due_at`이 있으면 wake와 같은 규칙으로 다음 시각을 잡습니다.
 - `Waker`는 전체에 하나이고 시각 하나만 압니다. 무엇을 누구에게 보낼지는 backend가 정하므로 취소는 알리지 않아도 됩니다. 보낼 것이 없는 dispatch는 세기만 0입니다.
-- 토큰을 받지 못하거나, 응답이 2xx가 아니거나, 형식이 다르면 알람이 실패합니다. 런타임이 2초부터 간격을 늘려 최대 6번 다시 부릅니다. 실패한 dispatch 도중에 wake가 새 시각을 잡으면 재시도 대신 그 시각에 부릅니다.
+- discovery와 토큰 요청은 5초, dispatch는 60초 안에 끝나야 하고, 세 요청 모두 리다이렉트를 따라가지 않습니다.
+- 토큰을 받지 못하거나, 기한이 지나거나, 응답이 2xx가 아니거나(3xx 포함), 형식이 다르면 알람이 실패합니다. 런타임이 2초부터 간격을 늘려 최대 6번 다시 부릅니다. 실패한 dispatch 도중에 wake가 새 시각을 잡으면 재시도 대신 그 시각에 부릅니다.
 - 크론이 5분마다 잡힌 시각과 상관없이 dispatch를 부릅니다. 놓친 wake와 재시도를 다 쓴 알람을 메웁니다.
 - 같은 알림 시각에 dispatch가 두 번 이상 올 수 있습니다.
 
