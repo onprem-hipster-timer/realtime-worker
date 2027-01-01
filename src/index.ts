@@ -102,4 +102,9 @@ app.post("/realtime/wake", async (c) => {
   return c.body(null, 204);
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  async scheduled(_controller, env) {
+    if (wakeConfigured(env)) await env.WAKER.getByName("waker").dispatchNow();
+  },
+} satisfies ExportedHandler<Env>;

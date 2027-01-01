@@ -40,6 +40,11 @@ export class Waker extends DurableObject<Env> {
     if (current === null || due < current) await this.ctx.storage.setAlarm(due);
   }
 
+  // 안전망(크론)용. 잡힌 알람이 무엇이든 지금 부르고, 다음 시각은 dispatch 응답으로 다시 잡는다.
+  async dispatchNow() {
+    await this.ctx.storage.setAlarm(Date.now());
+  }
+
   // 던지면 런타임이 간격을 늘려 가며 다시 부른다.
   async alarm() {
     const { env } = this;

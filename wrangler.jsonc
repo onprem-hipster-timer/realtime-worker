@@ -7,6 +7,8 @@
   "compatibility_flags": ["webcrypto_modern_algorithms"],
   "workers_dev": false,
   "observability": { "enabled": true },
+  // 놓친 wake와 재시도를 다 쓴 알람을 메운다.
+  "triggers": { "crons": ["*/5 * * * *"] },
   "durable_objects": {
     "bindings": [
       { "name": "USER_HUB", "class_name": "UserHub" },
