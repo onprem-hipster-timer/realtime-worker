@@ -84,6 +84,9 @@ ML-DSA 검증은 [양자내성](#양자내성)에 있다.
 - ML-DSA-44로 서명한 토큰은 약 3.8 KB, ML-DSA-65는 약 5 KB이며 `Sec-WebSocket-Protocol` 헤더에 실립니다.
 - 서명을 RS256에서 ML-DSA로 바꿀 때는 `JWT_ALGORITHMS`에 둘을 함께 넣고(`RS256,ML-DSA-44`), 인증 서버가 ML-DSA로 서명하게 한 뒤, RS256 토큰이 모두 만료되면 `RS256`을 뺍니다.
 - `JWT_ALGORITHMS`에 남긴 고전 알고리즘으로 서명한 토큰은 계속 받습니다.
+- wake 토큰도 같은 `JWT_ALGORITHMS`로 검증합니다. 목록에 ML-DSA가 있으면 ML-DSA로 서명한 wake 토큰을 받습니다.
+- dispatch 토큰의 서명 알고리즘은 발급하는 인증 서버가 정합니다. 이 Worker는 받은 토큰을 그대로 싣고, 검증은 backend가 합니다.
+- 이 Worker가 밖으로 보내는 요청(JWKS, discovery, 토큰, dispatch)의 TLS 키 교환은 이 코드가 아니라 Cloudflare와 받는 서버가 정합니다. Cloudflare는 TLS 1.3에서 X25519MLKEM768을 지원하고, 어떤 그룹을 제안할지는 [존의 키 교환 설정](https://developers.cloudflare.com/ssl/origin-configuration/automatic-key-exchange/)을 따릅니다.
 - Workers 런타임의 ML-DSA는 `wrangler.jsonc`의 compatibility flag `webcrypto_modern_algorithms`로 켭니다. 이 flag 항목은 런타임이 ML-DSA를 기본으로 켜면 `wrangler.jsonc`에서 빠집니다.
 
 ## 로컬 실행
