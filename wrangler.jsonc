@@ -6,11 +6,18 @@
   // WebCrypto의 ML-DSA와 JWK `AKP`. 기본값이 되는 날짜가 없어 직접 켠다.
   "compatibility_flags": ["webcrypto_modern_algorithms"],
   "workers_dev": false,
+  "observability": { "enabled": true },
+  // 놓친 wake와 재시도를 다 쓴 알람을 메운다.
+  "triggers": { "crons": ["*/5 * * * *"] },
   "durable_objects": {
-    "bindings": [{ "name": "USER_HUB", "class_name": "UserHub" }]
+    "bindings": [
+      { "name": "USER_HUB", "class_name": "UserHub" },
+      { "name": "WAKER", "class_name": "Waker" }
+    ]
   },
   "exports": {
-    "UserHub": { "type": "durable-object", "storage": "sqlite" }
+    "UserHub": { "type": "durable-object", "storage": "sqlite" },
+    "Waker": { "type": "durable-object", "storage": "sqlite" }
   }
-  // routes·vars·PUSH_SECRET은 배포 환경이 준다 (README "배포"). 로컬은 .dev.vars와 --var.
+  // routes·vars·시크릿은 배포 환경이 준다 (README "배포"). 로컬은 .dev.vars와 --var.
 }

@@ -1,10 +1,8 @@
 import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { SignJWT, exportJWK, generateKeyPair, type CryptoKey, type JWK } from "jose";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 import worker from "../src/index";
-
-export const PUSH_SECRET = "test-push-secret"; // vitest.config.ts와 같은 값
 
 export type SigningKey = { kid: string; alg: string; privateKey: CryptoKey };
 
@@ -24,6 +22,46 @@ export function serveJwks() {
     if (url !== env.JWKS_URL) throw new Error(`unexpected fetch: ${url}`);
     return Response.json(jwks);
   });
+}
+
+export const DISPATCHED = { sent: 1, skipped: 0, failed: 0, next_due_at: null as string | null };
+
+// 발급자(JWKS, discovery, 토큰)와 backend dispatch를 함께 흉내 낸다. 응답은 테스트가 바꾼다.
+export function serveWake() {
+  const served = {
+    tokenRequests: [] as URLSearchParams[],
+    dispatches: [] as Request[],
+    discovery: (): Response | Promise<Response> =>
+      Response.json({ token_endpoint: "https://auth.test/token-from-discovery" }),
+    token: (): Response | Promise<Response> =>
+      Response.json({ access_token: `token-${served.tokenRequests.length}`, expires_in: 600 }),
+    dispatch: (): Response | Promise<Response> => Response.json(DISPATCHED),
+  };
+  const respond = async (request: Request): Promise<Response> => {
+    switch (request.url) {
+      case env.JWKS_URL:
+        return Response.json(jwks);
+      case "https://auth.test/.well-known/openid-configuration":
+        return served.discovery();
+      case "https://auth.test/token-from-discovery":
+        expect(request.method).toBe("POST");
+        served.tokenRequests.push(new URLSearchParams(await request.text()));
+        return served.token();
+      case env.DISPATCH_URL:
+        served.dispatches.push(request);
+        return served.dispatch();
+      default:
+        throw new Error(`unexpected fetch: ${request.url}`);
+    }
+  };
+  // 실제 fetch처럼 redirect가 "follow"(기본값)면 Location으로 다시 요청한다.
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    const response = await respond(request);
+    const location = response.headers.get("Location");
+    return location && request.redirect === "follow" ? fetch(location) : response;
+  });
+  return served;
 }
 
 export function signToken(
@@ -83,12 +121,24 @@ export async function connect(
   };
 }
 
-export function push(body: unknown, token: string | null = PUSH_SECRET) {
+// vitest.config.ts의 BACKEND_JWT_AUDIENCE, BACKEND_JWT_SUBJECTS에 맞는 토큰.
+export function backendToken(key: SigningKey, claims: Parameters<typeof signToken>[1] = {}) {
+  return signToken(key, { aud: "test-from-backend", sub: "backend", ...claims });
+}
+
+// backend가 Worker를 부르는 요청. vars를 주면 그 값을 덮어쓴 env로 부른다.
+export function postFromBackend(
+  path: string,
+  authorization: string | undefined,
+  body: unknown,
+  vars: Partial<Env> = {},
+) {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (token !== null) headers.Authorization = `Bearer ${token}`;
-  return exports.default.fetch("https://api.test/realtime/push", {
+  if (authorization !== undefined) headers.Authorization = authorization;
+  const request = new Request(`https://api.test${path}`, {
     method: "POST",
     headers,
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
+  return worker.fetch(request, { ...env, ...vars }, createExecutionContext());
 }
