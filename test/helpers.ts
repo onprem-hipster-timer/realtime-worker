@@ -33,17 +33,18 @@ export function serveWake() {
   const served = {
     tokenRequests: [] as URLSearchParams[],
     dispatches: [] as Request[],
-    token: (): Response =>
+    discovery: (): Response | Promise<Response> =>
+      Response.json({ token_endpoint: "https://auth.test/token-from-discovery" }),
+    token: (): Response | Promise<Response> =>
       Response.json({ access_token: `token-${served.tokenRequests.length}`, expires_in: 600 }),
     dispatch: (): Response | Promise<Response> => Response.json(DISPATCHED),
   };
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-    const request = new Request(input, init);
+  const respond = async (request: Request): Promise<Response> => {
     switch (request.url) {
       case env.JWKS_URL:
         return Response.json(jwks);
       case "https://auth.test/.well-known/openid-configuration":
-        return Response.json({ token_endpoint: "https://auth.test/token-from-discovery" });
+        return served.discovery();
       case "https://auth.test/token-from-discovery":
         expect(request.method).toBe("POST");
         served.tokenRequests.push(new URLSearchParams(await request.text()));
@@ -54,6 +55,13 @@ export function serveWake() {
       default:
         throw new Error(`unexpected fetch: ${request.url}`);
     }
+  };
+  // 실제 fetch처럼 redirect가 "follow"(기본값)면 Location으로 다시 요청한다.
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    const response = await respond(request);
+    const location = response.headers.get("Location");
+    return location && request.redirect === "follow" ? fetch(location) : response;
   });
   return served;
 }

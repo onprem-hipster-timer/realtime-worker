@@ -3,6 +3,10 @@ import * as z from "zod";
 
 // 토큰을 만료되기 이만큼 전까지만 다시 쓴다.
 const TOKEN_EXPIRY_MARGIN_MS = 30 * 1000;
+// discovery와 토큰 요청의 기한.
+const TOKEN_TIMEOUT_MS = 5 * 1000;
+// 꺼져 있던 backend가 켜지고 밀린 알림까지 보내는 시간을 기다린다.
+const DISPATCH_TIMEOUT_MS = 60 * 1000;
 
 // UTC ISO 8601을 epoch ms로 읽는다. 시간대 표시가 없으면 UTC다.
 export const UtcTime = z.iso
@@ -52,6 +56,8 @@ export class Waker extends DurableObject<Env> {
     const res = await fetch(env.DISPATCH_URL, {
       method: "POST",
       headers: { Authorization: `Bearer ${await this.dispatchToken(env)}` },
+      redirect: "manual", // 3xx도 실패다
+      signal: AbortSignal.timeout(DISPATCH_TIMEOUT_MS),
     });
     if (res.status === 401) this.token = undefined;
     if (!res.ok) throw new Error(`dispatch ${res.status}`);
@@ -66,7 +72,10 @@ export class Waker extends DurableObject<Env> {
     const now = Date.now();
     if (this.token && now < this.token.reusableUntil) return this.token.value;
 
-    const discovery = await fetch(`${env.JWT_ISSUER}.well-known/openid-configuration`);
+    const discovery = await fetch(`${env.JWT_ISSUER}.well-known/openid-configuration`, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
+    });
     if (!discovery.ok) throw new Error(`discovery ${discovery.status}`);
     const { token_endpoint } = Discovery.parse(await discovery.json());
 
@@ -78,6 +87,8 @@ export class Waker extends DurableObject<Env> {
         client_secret: env.DISPATCH_CLIENT_SECRET,
         audience: env.DISPATCH_AUDIENCE,
       }),
+      redirect: "manual",
+      signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`token endpoint ${res.status}`);
     const { access_token, expires_in } = TokenResponse.parse(await res.json());

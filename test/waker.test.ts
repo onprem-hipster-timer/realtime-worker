@@ -140,6 +140,38 @@ describe("Waker.alarm", () => {
   });
 });
 
+describe("Waker가 보내는 요청", () => {
+  const requests = ["discovery", "token", "dispatch"] as const;
+
+  it.each(requests)("%s가 3xx로 답하면 Location으로 가지 않고 알람이 실패한다", async (name) => {
+    const location = "https://moved.test/";
+    served[name] = () => new Response(null, { status: 307, headers: { Location: location } });
+
+    await expect(dispatch()).rejects.toThrow("307");
+    expect(vi.mocked(fetch).mock.calls.map(([input]) => input)).not.toContain(location);
+  });
+
+  it.each(requests)("%s의 응답이 기한 안에 오지 않으면 알람이 실패한다", async (name) => {
+    let expire = () => {};
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+      const controller = new AbortController();
+      expire = () => controller.abort(new DOMException("timed out", "TimeoutError"));
+      return controller.signal;
+    });
+    // 답하지 않고, 마지막에 건 기한이 지나면 그 signal로 끝난다.
+    served[name] = () => {
+      const signal = vi.mocked(fetch).mock.lastCall?.[1]?.signal;
+      return new Promise((_, reject) => {
+        signal?.addEventListener("abort", () => reject(signal.reason));
+        expire();
+      });
+    };
+
+    await expect(dispatch()).rejects.toThrow("timed out");
+    timeout.mockRestore();
+  });
+});
+
 describe("dispatch 토큰", () => {
   it("client_credentials와 클라이언트 정보, audience를 폼으로 보내 받는다", async () => {
     await dispatch();
