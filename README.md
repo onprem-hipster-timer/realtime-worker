@@ -2,8 +2,9 @@
 
 타이머 실시간 전달에서 소켓을 backend 밖에서 서빙하는 메시지 서버입니다(`REALTIME_BACKEND=cloudflare`). Cloudflare Worker가 연결을 인증하고, 사용자마다 하나인 Durable Object(`UserHub`, Hibernation)가 소켓을 들고 있다가 backend가 보낸 메시지를 전달합니다.
 
-- 명령·접근 판정·상태는 backend(Python)가 결정합니다. 이 Worker는 인증과 전달만 합니다.
-- **`REALTIME_BACKEND=inprocess`(기본)에서는 필요 없습니다.** backend가 프로세스 안의 WebSocket(`/v1/ws/timers`)으로 같은 계약을 제공합니다.
+- 명령·접근 판정·상태는 backend(Python)가 결정합니다. 이 Worker는 인증과 전달, 정해진 시각에 backend를 부르는 일만 합니다.
+- **`REALTIME_BACKEND=inprocess`(기본)에서는 소켓 전달에 필요 없습니다.** backend가 프로세스 안의 WebSocket(`/v1/ws/timers`)으로 같은 계약을 제공합니다.
+- 알림 깨우기는 선택입니다. 요청이 없을 때 꺼지는 backend를 대신해 Durable Object `Waker`가 다음 알림 시각을 기억하고, 그때 backend의 dispatch를 부릅니다.
 - 소유 범위: 이 Worker의 스크립트·route·변수·시크릿은 이 저장소의 배포 워크플로가 wrangler로 올립니다. Terraform(`infra`)은 그 워크플로가 쓰는 Cloudflare 토큰, backend와 공유하는 `realtime-push-secret`, backend env를 관리합니다.
 
 ## 계약
@@ -29,7 +30,29 @@
 - 응답: 형식 오류 `400 {"error"}`, 41명 이상 `413 {"error"}`, 정상 `202 {"accepted": <명수>}`.
 - `202`는 접수만 뜻합니다. 전달은 응답 뒤 `waitUntil`로 사용자별 `UserHub.deliver()`가 하고, `message`를 JSON 그대로 보냅니다. 놓친 메시지는 클라이언트가 (재)연결 직후 REST로 다시 맞춥니다.
 
-### 3. 설정
+### 3. 알림 깨우기 — `POST /realtime/wake` (backend → Worker)
+
+- `Authorization: Bearer <JWT>`. 인증 서버가 client credentials로 발급한 토큰입니다. 서명 키, `JWT_ALGORITHMS`, `iss`는 WebSocket 연결과 같고 `exp`가 필수이며, `aud`에 `WAKE_JWT_AUDIENCE`가 있고 `sub`가 `WAKE_JWT_SUBJECTS`에 있어야 합니다.
+- 본문: `{"due_at": "<UTC ISO 8601>"}`. 늦어도 이 시각에는 dispatch를 불러 달라는 뜻입니다. 시간대 표시가 없으면 UTC로 읽고, 지난 시각은 지금으로 봅니다.
+
+| 응답 | 경우 |
+| --- | --- |
+| `204` | 접수. 잡아 둔 시각보다 이를 때만 시각이 바뀐다 |
+| `400 {"error"}` | 본문이 JSON이 아니거나 `due_at`을 읽을 수 없다 |
+| `401 {"error"}` | 토큰이 없거나 서명, 발급자, 만료가 맞지 않는다 |
+| `403 {"error"}` | `aud`나 `sub`가 맞지 않는다 |
+| `404` | 깨우기 설정이 하나라도 없다 |
+
+### 4. dispatch — `POST <DISPATCH_URL>` (Worker → backend)
+
+- 본문 없이 `Authorization: Bearer <JWT>`로 부릅니다. 토큰은 `<JWT_ISSUER>.well-known/openid-configuration`의 `token_endpoint`에서 client credentials(`client_secret_post`, `audience`는 `DISPATCH_AUDIENCE`)로 받고, 만료 30초 전까지 메모리에 두고 다시 씁니다. dispatch가 `401`로 답하면 버리고 다음 시도에서 새로 받습니다.
+- backend의 응답: 2xx와 `{"sent": 1, "skipped": 0, "failed": 0, "next_due_at": "<UTC ISO 8601 또는 null>"}`. `next_due_at`이 있으면 wake와 같은 규칙으로 다음 시각을 잡습니다.
+- `Waker`는 전체에 하나이고 시각 하나만 압니다. 무엇을 누구에게 보낼지는 backend가 정하므로 취소는 알리지 않아도 됩니다. 보낼 것이 없는 dispatch는 세기만 0입니다.
+- 토큰을 받지 못하거나, 응답이 2xx가 아니거나, 형식이 다르면 알람이 실패합니다. 런타임이 2초부터 간격을 늘려 최대 6번 다시 부릅니다. 실패한 dispatch 도중에 wake가 새 시각을 잡으면 재시도 대신 그 시각에 부릅니다.
+- 크론이 5분마다 잡힌 시각과 상관없이 dispatch를 부릅니다. 놓친 wake와 재시도를 다 쓴 알람을 메웁니다.
+- 같은 알림 시각에 dispatch가 두 번 이상 올 수 있습니다.
+
+### 5. 설정
 
 | 이름 | 종류 | 설명 |
 | --- | --- | --- |
@@ -38,11 +61,19 @@
 | `JWT_AUDIENCE` | var | 액세스 토큰의 `aud` |
 | `JWT_ALGORITHMS` | var | 받는 서명 알고리즘(쉼표 구분). `RS256`, `ES256`, `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` 중에서 고르고, 없으면 `RS256,ES256` |
 | `PUSH_SECRET` | secret | backend `REALTIME_PUSH_SECRET`과 같은 값 |
+| `WAKE_JWT_AUDIENCE` | var, 깨우기 | wake 토큰의 `aud`. `JWT_AUDIENCE`, `DISPATCH_AUDIENCE`와 다른 값 |
+| `WAKE_JWT_SUBJECTS` | var, 깨우기 | wake를 부를 수 있는 클라이언트의 `sub`(쉼표 구분) |
+| `DISPATCH_URL` | var, 깨우기 | backend의 dispatch 주소 |
+| `DISPATCH_AUDIENCE` | var, 깨우기 | dispatch 토큰을 요청할 `audience` |
+| `DISPATCH_CLIENT_ID` | var, 깨우기 | dispatch 토큰을 받는 이 Worker의 클라이언트 id |
+| `DISPATCH_CLIENT_SECRET` | secret, 깨우기 | 그 클라이언트의 비밀 값 |
 | route | 배포 명령 | `<api_host>/realtime/*`. 같은 호스트의 custom domain보다 route가 우선하므로 이 경로만 이 Worker로 온다 |
 
-`wrangler.jsonc`에는 코드 구조(DO 바인딩, `exports`, compatibility date와 flag)만 있다. 호스트에 따라 달라지는 값은 저장소에 두지 않는다.
+깨우기 설정 여섯 개는 모두 있어야 켜진다. 하나라도 없으면 `/realtime/wake`는 `404`이고 알람과 크론은 아무것도 하지 않는다.
 
-`JWT_ALGORITHMS`에 모르는 이름이 있거나 목록이 비어 있으면 모든 연결을 `1008`로 닫고 `jwt_algorithms_invalid` 로그를 남긴다.
+`wrangler.jsonc`에는 코드 구조(DO 바인딩, `exports`, 크론, 로그 저장, compatibility date와 flag)만 있다. 호스트에 따라 달라지는 값은 저장소에 두지 않는다.
+
+`JWT_ALGORITHMS`에 모르는 이름이 있거나 목록이 비어 있으면 모든 연결을 `1008`로 닫고 wake는 `401`로 답하며 `jwt_algorithms_invalid` 로그를 남긴다.
 
 ML-DSA 검증은 [양자내성](#양자내성)에 있다.
 
@@ -76,20 +107,26 @@ npx wrangler dev --var JWKS_URL:https://auth.example.com/.well-known/jwks.json \
 | `API_HOST` | api 호스트(예: `api.example.com`). route `API_HOST/realtime/*`와 `JWT_AUDIENCE`가 여기서 나온다 |
 | `AUTH_HOST` | 인증 서버 호스트(예: `auth.example.com`). `JWKS_URL`·`JWT_ISSUER`가 여기서 나온다 |
 | `JWT_ALGORITHMS` | 선택. 있으면 같은 이름의 Worker 변수로 넘긴다(예: `RS256,ML-DSA-44`). 없으면 Worker 기본값을 쓴다 |
+| `WAKE_JWT_AUDIENCE`, `WAKE_JWT_SUBJECTS`, `DISPATCH_URL`, `DISPATCH_AUDIENCE`, `DISPATCH_CLIENT_ID` | 선택. 있으면 같은 이름의 Worker 변수로 넘긴다. 알림 깨우기를 쓸 때 모두 넣는다 |
 | `CLOUDFLARE_ACCOUNT_ID` | Worker를 올릴 Cloudflare 계정 |
 | `GCP_PROJECT_ID`, `GCP_DEPLOY_WIF_PROVIDER`, `GCP_DEPLOYER_SA` | Secret Manager에서 비밀 값을 받기 위한 Workload Identity Federation(infra README "CI 배포") |
 
-비밀 값 두 개는 GitHub에 저장하지 않습니다. 워크플로가 WIF로 로그인해 Secret Manager에서 받습니다.
+비밀 값은 GitHub에 저장하지 않습니다. 워크플로가 WIF로 로그인해 Secret Manager에서 받습니다.
 
 - `realtime-deploy-token`: Cloudflare API 토큰. Workers Scripts 쓰기·Account Settings 읽기(계정), Zone 읽기·Workers Routes 쓰기(존)만 있으면 됩니다. 대시보드에서 만들어 넣습니다.
 - `realtime-push-secret`: backend의 `REALTIME_PUSH_SECRET`과 같은 값. 배포 뒤 `wrangler secret put PUSH_SECRET`으로 넣습니다. 없으면 모든 push가 `401`입니다.
+- `realtime-dispatch-client-secret`: `DISPATCH_CLIENT_ID`가 있을 때만 읽습니다. 인증 서버에 등록한 dispatch 클라이언트의 비밀 값이고, 배포 뒤 `DISPATCH_CLIENT_SECRET`으로 넣습니다.
 
-GCP를 쓰지 않는 배포는 워크플로의 "Read deploy secrets" 단계만 자기 시크릿 저장소(또는 GitHub 시크릿)로 바꿉니다. 뒤 단계는 환경 변수 `CLOUDFLARE_API_TOKEN`과 `PUSH_SECRET`만 봅니다.
+GCP를 쓰지 않는 배포는 워크플로의 시크릿을 읽는 단계("Read deploy secrets", "Read dispatch client secret")만 자기 시크릿 저장소(또는 GitHub 시크릿)로 바꿉니다. 뒤 단계는 환경 변수 `CLOUDFLARE_API_TOKEN`, `PUSH_SECRET`, `DISPATCH_CLIENT_SECRET`만 봅니다.
+
+알림 깨우기를 쓰려면 인증 서버에 `client_credentials`만 쓰는 클라이언트를 둘 등록합니다. backend의 클라이언트는 `WAKE_JWT_AUDIENCE`만, 이 Worker의 클라이언트는 `DISPATCH_AUDIENCE`만 요청할 수 있게 하고, Worker의 클라이언트는 인증 방식을 `client_secret_post`로 둡니다.
+
+깨우기가 멈춰도 backend에는 오류가 남지 않습니다. 알람과 크론이 돌았는지는 Workers 로그(`wrangler.jsonc`의 `observability`)에서 봅니다. 성공한 dispatch는 `waker_dispatched`와 보낸 수를 남기고, 실패한 알람은 예외로 남습니다.
 
 JWKS 키 회전: jose는 JWKS를 isolate마다 10분 캐시하고, 모르는 `kid`를 만나면 다시 받습니다. 다만 마지막으로 받은 지 30초 안이면 다시 받지 않고 `1008`로 닫습니다(클라이언트는 1008에서 재연결을 멈춥니다). 그래서 새 키는 서명에 쓰기 **전에** JWKS에 게시해 두고, 옛 키는 그 키로 서명한 토큰이 만료될 때까지 남겨 둡니다.
 
 ## 의존성
 
-- 런타임 의존성은 `jose`(JWT 검증), `hono`(라우터, `hono/bearer-auth`), `zod`(push 본문) 세 개다. 버전은 exact pin이고 설치는 `npm ci`만 쓴다.
+- 런타임 의존성은 `jose`(JWT 검증), `hono`(라우터, `hono/bearer-auth`), `zod`(요청 본문과 깨우기 응답) 세 개다. 버전은 exact pin이고 설치는 `npm ci`만 쓴다.
 - zod는 `import * as z from "zod"`로 가져온다. `import { z } from "zod"`는 로케일 전체가 번들에 들어간다.
 - `npm ci`는 `node-domexception@1.0.0`의 폐기 경고를 한 줄 낸다. wrangler가 쓰는 Cloudflare SDK(`cloudflare` 5.x → `formdata-node` 4.x)가 가져오는 패키지라 이 저장소에서는 없앨 수 없고, wrangler가 이 SDK를 올리면 사라진다.
