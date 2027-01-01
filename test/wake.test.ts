@@ -5,8 +5,8 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { addSigningKey, serveWake, signToken, type SigningKey } from "./helpers";
 
-const AUD = "test-wake";
-const SUB = "backend-waker";
+const AUD = "test-from-backend";
+const SUB = "backend";
 const DUE = "2099-01-02T03:04:05Z";
 
 let served: ReturnType<typeof serveWake>;
@@ -64,8 +64,8 @@ describe("POST /realtime/wake", () => {
     await vi.waitFor(() => expect(served.dispatches).toHaveLength(1));
   });
 
-  it("WAKE_JWT_SUBJECTS에 쉼표로 적은 다른 sub도 받는다", async () => {
-    expect((await wake(`Bearer ${await token({ sub: "other-waker" })}`)).status).toBe(204);
+  it("BACKEND_JWT_SUBJECTS에 쉼표로 적은 다른 sub도 받는다", async () => {
+    expect((await wake(`Bearer ${await token({ sub: "other-backend" })}`)).status).toBe(204);
   });
 
   it.each([
@@ -135,7 +135,7 @@ describe("POST /realtime/wake", () => {
     expect(await alarm()).toBeNull();
   });
 
-  it.each(["WAKE_JWT_AUDIENCE", "WAKE_JWT_SUBJECTS", "DISPATCH_URL", "DISPATCH_CLIENT_SECRET"])(
+  it.each(["BACKEND_JWT_AUDIENCE", "BACKEND_JWT_SUBJECTS", "DISPATCH_URL", "DISPATCH_CLIENT_SECRET"])(
     "%s가 없으면 토큰이 맞아도 404",
     async (name) => {
       const res = await wake(`Bearer ${await token()}`, undefined, { [name]: undefined });

@@ -1,7 +1,7 @@
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
 import * as z from "zod";
-import { authenticate, bearerProtocol, wakeAllowed } from "./auth";
+import { authenticate, backendAllowed, backendConfigured, bearerProtocol } from "./auth";
 import { UtcTime, wakeConfigured } from "./waker";
 
 export { UserHub } from "./user_hub";
@@ -17,6 +17,19 @@ const WakeBody = z.object({ due_at: UtcTime });
 type AppEnv = { Bindings: Env };
 
 const app = new Hono<AppEnv>();
+
+// backend가 부르는 경로의 인증. 설정이 없으면 404, 토큰이 맞지 않으면 401, aud나 sub가 다르면 403.
+const backendAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (!backendConfigured(c.env)) return c.notFound();
+  let allowed: boolean;
+  try {
+    allowed = await backendAllowed(c.req.header("Authorization"), c.env);
+  } catch {
+    return c.json({ error: "unauthorized" }, 401);
+  }
+  if (!allowed) return c.json({ error: "forbidden" }, 403);
+  await next();
+};
 
 app.get("/realtime/ws", async (c) => {
   if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
@@ -79,28 +92,23 @@ app.post(
   },
 );
 
-app.post("/realtime/wake", async (c) => {
-  const { env } = c;
-  if (!wakeConfigured(env)) return c.notFound();
-  let allowed: boolean;
-  try {
-    allowed = await wakeAllowed(c.req.header("Authorization"), env);
-  } catch {
-    return c.json({ error: "unauthorized" }, 401);
-  }
-  if (!allowed) return c.json({ error: "forbidden" }, 403);
-
-  let body: unknown;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "invalid json" }, 400);
-  }
-  const parsed = WakeBody.safeParse(body);
-  if (!parsed.success) return c.json({ error: "invalid body" }, 400);
-  await env.WAKER.getByName("waker").wake(parsed.data.due_at);
-  return c.body(null, 204);
-});
+app.post(
+  "/realtime/wake",
+  async (c, next) => (wakeConfigured(c.env) ? next() : c.notFound()),
+  backendAuth,
+  async (c) => {
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: "invalid json" }, 400);
+    }
+    const parsed = WakeBody.safeParse(body);
+    if (!parsed.success) return c.json({ error: "invalid body" }, 400);
+    await c.env.WAKER.getByName("waker").wake(parsed.data.due_at);
+    return c.body(null, 204);
+  },
+);
 
 export default {
   fetch: app.fetch,

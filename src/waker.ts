@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import * as z from "zod";
+import { backendConfigured } from "./auth";
 
 // 토큰을 만료되기 이만큼 전까지만 다시 쓴다.
 const TOKEN_EXPIRY_MARGIN_MS = 30 * 1000;
@@ -24,8 +25,7 @@ const DispatchResult = z.object({
 
 export function wakeConfigured(env: Env): env is Env & WakeEnv {
   return Boolean(
-    env.WAKE_JWT_AUDIENCE &&
-      env.WAKE_JWT_SUBJECTS &&
+    backendConfigured(env) &&
       env.DISPATCH_URL &&
       env.DISPATCH_AUDIENCE &&
       env.DISPATCH_CLIENT_ID &&

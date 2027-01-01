@@ -55,10 +55,14 @@ export async function authenticate(
   return { sub: payload.sub!, protocol };
 }
 
-// 서명·발급자·만료가 맞지 않으면 던지고, aud나 sub가 깨우기 설정과 맞지 않으면 false.
-export async function wakeAllowed(
+export function backendConfigured(env: Env): env is Env & BackendEnv {
+  return Boolean(env.BACKEND_JWT_AUDIENCE && env.BACKEND_JWT_SUBJECTS);
+}
+
+// backend의 토큰. 서명·발급자·만료가 맞지 않으면 던지고, aud나 sub가 설정과 맞지 않으면 false.
+export async function backendAllowed(
   authorization: string | undefined,
-  env: Env & WakeEnv,
+  env: Env & BackendEnv,
 ): Promise<boolean> {
   const token = authorization?.match(/^Bearer (.+)$/i)?.[1];
   if (!token) throw new Error("missing bearer token");
@@ -67,9 +71,9 @@ export async function wakeAllowed(
     issuer: env.JWT_ISSUER,
     requiredClaims: ["exp"],
   });
-  const subjects = env.WAKE_JWT_SUBJECTS.split(",").map((s) => s.trim());
+  const subjects = env.BACKEND_JWT_SUBJECTS.split(",").map((s) => s.trim());
   return (
-    [payload.aud].flat().includes(env.WAKE_JWT_AUDIENCE) &&
+    [payload.aud].flat().includes(env.BACKEND_JWT_AUDIENCE) &&
     payload.sub !== undefined &&
     subjects.includes(payload.sub)
   );

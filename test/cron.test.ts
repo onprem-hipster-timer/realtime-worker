@@ -36,7 +36,7 @@ describe("크론", () => {
     await vi.waitFor(() => expect(served.dispatches).toHaveLength(1));
   });
 
-  it.each(["DISPATCH_URL", "WAKE_JWT_AUDIENCE"])("%s가 없으면 알람을 건드리지 않는다", async (name) => {
+  it.each(["DISPATCH_URL", "BACKEND_JWT_AUDIENCE"])("%s가 없으면 알람을 건드리지 않는다", async (name) => {
     const at = Date.now() + HOUR;
     await waker.wake(at);
     await worker.scheduled(createScheduledController(), { ...env, [name]: undefined });

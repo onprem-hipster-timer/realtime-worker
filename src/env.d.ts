@@ -8,10 +8,14 @@ interface DeployEnv extends Partial<WakeEnv> {
   PUSH_SECRET: string;
 }
 
+// backend가 부르는 요청의 토큰 검증 설정.
+interface BackendEnv {
+  BACKEND_JWT_AUDIENCE: string;
+  BACKEND_JWT_SUBJECTS: string;
+}
+
 // 알림 깨우기(Waker) 설정. 하나라도 없으면 깨우기를 쓰지 않는다.
-interface WakeEnv {
-  WAKE_JWT_AUDIENCE: string;
-  WAKE_JWT_SUBJECTS: string;
+interface WakeEnv extends BackendEnv {
   DISPATCH_URL: string;
   DISPATCH_AUDIENCE: string;
   DISPATCH_CLIENT_ID: string;

@@ -32,7 +32,7 @@
 
 ### 3. 알림 깨우기 — `POST /realtime/wake` (backend → Worker)
 
-- `Authorization: Bearer <JWT>`. 인증 서버가 client credentials로 발급한 토큰입니다. 서명 키, `JWT_ALGORITHMS`, `iss`는 WebSocket 연결과 같고 `exp`가 필수이며, `aud`에 `WAKE_JWT_AUDIENCE`가 있고 `sub`가 `WAKE_JWT_SUBJECTS`에 있어야 합니다.
+- `Authorization: Bearer <JWT>`. 인증 서버가 client credentials로 발급한 토큰입니다. 서명 키, `JWT_ALGORITHMS`, `iss`는 WebSocket 연결과 같고 `exp`가 필수이며, `aud`에 `BACKEND_JWT_AUDIENCE`가 있고 `sub`가 `BACKEND_JWT_SUBJECTS`에 있어야 합니다.
 - 본문: `{"due_at": "<UTC ISO 8601>"}`. 늦어도 이 시각에는 dispatch를 불러 달라는 뜻입니다. 시간대 표시가 없으면 UTC로 읽고, 지난 시각은 지금으로 봅니다.
 
 | 응답 | 경우 |
@@ -62,8 +62,8 @@
 | `JWT_AUDIENCE` | var | 액세스 토큰의 `aud` |
 | `JWT_ALGORITHMS` | var | 받는 서명 알고리즘(쉼표 구분). `RS256`, `ES256`, `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` 중에서 고르고, 없으면 `RS256,ES256` |
 | `PUSH_SECRET` | secret | backend `REALTIME_PUSH_SECRET`과 같은 값 |
-| `WAKE_JWT_AUDIENCE` | var, 깨우기 | wake 토큰의 `aud`. `JWT_AUDIENCE`, `DISPATCH_AUDIENCE`와 다른 값 |
-| `WAKE_JWT_SUBJECTS` | var, 깨우기 | wake를 부를 수 있는 클라이언트의 `sub`(쉼표 구분) |
+| `BACKEND_JWT_AUDIENCE` | var, 깨우기 | wake 토큰의 `aud`. `JWT_AUDIENCE`, `DISPATCH_AUDIENCE`와 다른 값 |
+| `BACKEND_JWT_SUBJECTS` | var, 깨우기 | wake를 부를 수 있는 클라이언트의 `sub`(쉼표 구분) |
 | `DISPATCH_URL` | var, 깨우기 | backend의 dispatch 주소 |
 | `DISPATCH_AUDIENCE` | var, 깨우기 | dispatch 토큰을 요청할 `audience` |
 | `DISPATCH_CLIENT_ID` | var, 깨우기 | dispatch 토큰을 받는 이 Worker의 클라이언트 id |
@@ -111,7 +111,7 @@ npx wrangler dev --var JWKS_URL:https://auth.example.com/.well-known/jwks.json \
 | `API_HOST` | api 호스트(예: `api.example.com`). route `API_HOST/realtime/*`와 `JWT_AUDIENCE`가 여기서 나온다 |
 | `AUTH_HOST` | 인증 서버 호스트(예: `auth.example.com`). `JWKS_URL`·`JWT_ISSUER`가 여기서 나온다 |
 | `JWT_ALGORITHMS` | 선택. 있으면 같은 이름의 Worker 변수로 넘긴다(예: `RS256,ML-DSA-44`). 없으면 Worker 기본값을 쓴다 |
-| `WAKE_JWT_AUDIENCE`, `WAKE_JWT_SUBJECTS`, `DISPATCH_URL`, `DISPATCH_AUDIENCE`, `DISPATCH_CLIENT_ID` | 선택. 있으면 같은 이름의 Worker 변수로 넘긴다. 알림 깨우기를 쓸 때 모두 넣는다 |
+| `BACKEND_JWT_AUDIENCE`, `BACKEND_JWT_SUBJECTS`, `DISPATCH_URL`, `DISPATCH_AUDIENCE`, `DISPATCH_CLIENT_ID` | 선택. 있으면 같은 이름의 Worker 변수로 넘긴다. 알림 깨우기를 쓸 때 모두 넣는다 |
 | `CLOUDFLARE_ACCOUNT_ID` | Worker를 올릴 Cloudflare 계정 |
 | `GCP_PROJECT_ID`, `GCP_DEPLOY_WIF_PROVIDER`, `GCP_DEPLOYER_SA` | Secret Manager에서 비밀 값을 받기 위한 Workload Identity Federation(infra README "CI 배포") |
 
@@ -123,7 +123,7 @@ npx wrangler dev --var JWKS_URL:https://auth.example.com/.well-known/jwks.json \
 
 GCP를 쓰지 않는 배포는 워크플로의 시크릿을 읽는 단계("Read deploy secrets", "Read dispatch client secret")만 자기 시크릿 저장소(또는 GitHub 시크릿)로 바꿉니다. 뒤 단계는 환경 변수 `CLOUDFLARE_API_TOKEN`, `PUSH_SECRET`, `DISPATCH_CLIENT_SECRET`만 봅니다.
 
-알림 깨우기를 쓰려면 인증 서버에 `client_credentials`만 쓰는 클라이언트를 둘 등록합니다. backend의 클라이언트는 `WAKE_JWT_AUDIENCE`만, 이 Worker의 클라이언트는 `DISPATCH_AUDIENCE`만 요청할 수 있게 하고, Worker의 클라이언트는 인증 방식을 `client_secret_post`로 둡니다.
+알림 깨우기를 쓰려면 인증 서버에 `client_credentials`만 쓰는 클라이언트를 둘 등록합니다. backend의 클라이언트는 `BACKEND_JWT_AUDIENCE`만, 이 Worker의 클라이언트는 `DISPATCH_AUDIENCE`만 요청할 수 있게 하고, Worker의 클라이언트는 인증 방식을 `client_secret_post`로 둡니다.
 
 깨우기가 멈춰도 backend에는 오류가 남지 않습니다. 알람과 크론이 돌았는지는 Workers 로그(`wrangler.jsonc`의 `observability`)에서 봅니다. 성공한 dispatch는 `waker_dispatched`와 보낸 수를 남기고, 실패한 알람은 예외로 남습니다.
 

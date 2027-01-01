@@ -126,8 +126,8 @@ describe("Waker.alarm", () => {
   });
 
   it.each([
-    "WAKE_JWT_AUDIENCE",
-    "WAKE_JWT_SUBJECTS",
+    "BACKEND_JWT_AUDIENCE",
+    "BACKEND_JWT_SUBJECTS",
     "DISPATCH_URL",
     "DISPATCH_AUDIENCE",
     "DISPATCH_CLIENT_ID",

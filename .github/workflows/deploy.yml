@@ -52,8 +52,8 @@ jobs:
       API_HOST: ${{ vars.API_HOST }}
       AUTH_HOST: ${{ vars.AUTH_HOST }}
       JWT_ALGORITHMS: ${{ vars.JWT_ALGORITHMS }}
-      WAKE_JWT_AUDIENCE: ${{ vars.WAKE_JWT_AUDIENCE }}
-      WAKE_JWT_SUBJECTS: ${{ vars.WAKE_JWT_SUBJECTS }}
+      BACKEND_JWT_AUDIENCE: ${{ vars.BACKEND_JWT_AUDIENCE }}
+      BACKEND_JWT_SUBJECTS: ${{ vars.BACKEND_JWT_SUBJECTS }}
       DISPATCH_URL: ${{ vars.DISPATCH_URL }}
       DISPATCH_AUDIENCE: ${{ vars.DISPATCH_AUDIENCE }}
       DISPATCH_CLIENT_ID: ${{ vars.DISPATCH_CLIENT_ID }}
@@ -97,7 +97,7 @@ jobs:
         # 쓰고, 나머지(알림 깨우기)가 없으면 깨우기를 쓰지 않는다.
         run: |
           optional=()
-          for name in JWT_ALGORITHMS WAKE_JWT_AUDIENCE WAKE_JWT_SUBJECTS \
+          for name in JWT_ALGORITHMS BACKEND_JWT_AUDIENCE BACKEND_JWT_SUBJECTS \
             DISPATCH_URL DISPATCH_AUDIENCE DISPATCH_CLIENT_ID; do
             if [ -n "${!name}" ]; then optional+=(--var "$name:${!name}"); fi
           done
